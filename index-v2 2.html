@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>銀髮族認知雙重任務（Dual-Task）大動作體感挑戰</title>
+<!-- 載入 TensorFlow.js 與 MoveNet (原生 COCO 17 關節點，jsDelivr 高速節點) -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core@4.20.0/dist/tf-core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter@4.20.0/dist/tf-converter.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl@4.20.0/dist/tf-backend-webgl.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-cpu@4.20.0/dist/tf-backend-cpu.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js"></script>
+
+<style>
+  * { box-sizing: border-box; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; }
+  body {
+    margin: 0;
+    background-color: #FFFDF7;
+    color: #3D2B1F;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  header {
+    width: 100%;
+    background: #FFF3D6;
+    padding: 14px 24px;
+    text-align: center;
+    border-bottom: 3px solid #F59E0B;
+    box-shadow: 0 3px 10px rgba(180, 120, 40, 0.12);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  header h1 {
+    margin: 0 auto;
+    font-size: 26px;
+    color: #7C2D12;
+  }
+  .header-controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .bgm-btn {
+    background: #FFFFFF;
+    color: #B45309;
+    border: 2px solid #F59E0B;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(180, 83, 9, 0.15);
+    transition: 0.15s;
+  }
+  .bgm-btn:hover { background: #FEF3C7; transform: scale(1.03); }
+
+  .container {
+    width: 100%;
+    max-width: 1100px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  #menu-screen {
+    background: #FFFFFF;
+    padding: 36px 28px;
+    border-radius: 24px;
+    text-align: center;
+    margin-top: 28px;
+    border: 3px solid #FDE68A;
+    box-shadow: 0 12px 30px rgba(180, 110, 30, 0.14);
+    max-width: 700px;
+    width: 100%;
+  }
+  #menu-screen h2 {
+    font-size: 32px;
+    margin-bottom: 12px;
+    color: #B45309;
+  }
+  #menu-screen p {
+    font-size: 20px;
+    color: #5C4332;
+    line-height: 1.65;
+    margin-bottom: 24px;
+  }
+  .btn-group {
+    display: flex;
+    gap: 20px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .mode-btn {
+    font-size: 24px;
+    font-weight: bold;
+    padding: 18px 34px;
+    border: none;
+    border-radius: 18px;
+    cursor: pointer;
+    transition: transform 0.15s;
+    min-width: 220px;
+  }
+  .mode-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .mode-btn:not(:disabled):hover { transform: scale(1.05); }
+  .btn-single { background: #16A34A; color: #FFFFFF; box-shadow: 0 5px 0 #15803D; }
+  .btn-double { background: #EA580C; color: #FFFFFF; box-shadow: 0 5px 0 #C2410C; }
+
+  #loading-box {
+    margin-top: 22px;
+    padding: 14px;
+    background: #FFFBEB;
+    border-radius: 14px;
+    border: 2px solid #FCD34D;
+  }
+  #loading-msg {
+    color: #B45309;
+    font-size: 18px;
+    font-weight: bold;
+    margin: 0;
+  }
+  #error-detail {
+    color: #DC2626;
+    font-size: 14px;
+    margin-top: 8px;
+    word-break: break-all;
+  }
+
+  /* 遊戲主畫面 */
+  #game-screen {
+    display: none;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+  }
+  .hud-bar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #FFFFFF;
+    padding: 12px 24px;
+    border-radius: 18px;
+    margin-bottom: 12px;
+    font-size: 22px;
+    font-weight: bold;
+    color: #4A3525;
+    border: 2px solid #FDE68A;
+    box-shadow: 0 4px 12px rgba(180, 110, 30, 0.1);
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .hud-item span { color: #D97706; font-size: 28px; }
+
+  .prompt-box {
+    width: 100%;
+    background: linear-gradient(135deg, #F59E0B, #EA580C);
+    border: 4px solid #FDE68A;
+    border-radius: 22px;
+    padding: 16px 22px;
+    text-align: center;
+    margin-bottom: 14px;
+    box-shadow: 0 8px 20px rgba(234, 88, 12, 0.22);
+  }
+  .prompt-label { font-size: 19px; color: #FEF3C7; margin-bottom: 4px; font-weight: bold; }
+  #task-text { font-size: 36px; font-weight: 900; color: #FFFFFF; text-shadow: 0 2px 4px rgba(124, 45, 18, 0.35); }
+  #sub-hint { font-size: 21px; color: #FFFBEB; margin-top: 4px; font-weight: bold; }
+
+  .video-wrapper {
+    position: relative;
+    width: 100%;
+    max-width: 800px;
+    aspect-ratio: 4 / 3;
+    background: #291D16;
+    border-radius: 22px;
+    overflow: hidden;
+    border: 5px solid #F59E0B;
+    box-shadow: 0 10px 25px rgba(124, 45, 18, 0.18);
+  }
+  video, canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+  }
+  #status-banner {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 253, 247, 0.94);
+    padding: 10px 24px;
+    border-radius: 999px;
+    font-size: 22px;
+    font-weight: bold;
+    color: #15803D;
+    border: 3px solid #16A34A;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    z-index: 10;
+    white-space: nowrap;
+  }
+  .player-divider {
+    display: none;
+    position: absolute;
+    top: 0; bottom: 0; left: 50%;
+    width: 4px;
+    background: repeating-linear-gradient(to bottom, #FBBF24 0, #FBBF24 15px, transparent 15px, transparent 30px);
+    z-index: 5;
+  }
+  .player-tag {
+    display: none;
+    position: absolute;
+    top: 12px;
+    background: rgba(255, 253, 247, 0.92);
+    padding: 6px 16px;
+    border-radius: 12px;
+    font-size: 20px;
+    font-weight: bold;
+    z-index: 6;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.18);
+  }
+  #p1-tag { left: 14px; color: #0284C7; border: 2px solid #0284C7; }
+  #p2-tag { right: 14px; color: #EA580C; border: 2px solid #EA580C; }
+
+  .controls-bar { margin-top: 14px; display: flex; gap: 14px; }
+  .small-btn {
+    font-size: 18px;
+    padding: 10px 24px;
+    border: 2px solid #D97706;
+    border-radius: 14px;
+    cursor: pointer;
+    font-weight: bold;
+    background: #FFF3D6;
+    color: #7C2D12;
+    transition: 0.15s;
+  }
+  .small-btn:hover { background: #FDE68A; }
+
+  /* 結算畫面與雙人獲勝頒獎台 */
+  #result-screen {
+    display: none;
+    background: #FFFFFF;
+    padding: 36px 28px;
+    border-radius: 26px;
+    text-align: center;
+    margin-top: 24px;
+    max-width: 720px;
+    width: 100%;
+    border: 4px solid #F59E0B;
+    box-shadow: 0 15px 35px rgba(180, 110, 30, 0.2);
+  }
+  #result-screen h2 { font-size: 34px; color: #B45309; margin-bottom: 18px; }
+  .final-score-box {
+    font-size: 26px;
+    line-height: 1.8;
+    background: #FFFBEB;
+    padding: 24px;
+    border-radius: 18px;
+    margin-bottom: 24px;
+    border: 2px solid #FDE68A;
+  }
+  .highlight-score { font-size: 48px; color: #16A34A; font-weight: 900; }
+  .winner-banner {
+    font-size: 34px;
+    font-weight: 900;
+    padding: 16px;
+    border-radius: 16px;
+    margin-bottom: 18px;
+    background: linear-gradient(135deg, #F59E0B, #EA580C);
+    color: #FFFFFF;
+    text-shadow: 1px 2px 4px rgba(124, 45, 18, 0.35);
+    animation: popIn 0.5s ease-out;
+  }
+  .p-cards {
+    display: flex;
+    gap: 16px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .p-card {
+    flex: 1;
+    min-width: 220px;
+    padding: 18px;
+    border-radius: 16px;
+    background: #FFFFFF;
+    border: 3px solid #E5E7EB;
+  }
+  .p-card.winner-card {
+    border-color: #F59E0B;
+    background: #FEF3C7;
+    transform: scale(1.04);
+    box-shadow: 0 8px 20px rgba(245, 158, 11, 0.25);
+  }
+  @keyframes popIn {
+    0% { transform: scale(0.8); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* AI 教練區塊樣式 */
+  #ai-coach-panel {
+    width: 100%;
+    max-width: 800px;
+    margin-top: 22px;
+    margin-bottom: 28px;
+    background: #FFFFFF;
+    border: 3px solid #F59E0B;
+    border-radius: 22px;
+    padding: 22px 24px;
+    box-shadow: 0 8px 24px rgba(180, 110, 30, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  #ai-coach-panel h3 {
+    margin: 0;
+    font-size: 26px;
+    color: #7C2D12;
+    text-align: center;
+  }
+  .ai-key-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    background: #FFFBEB;
+    padding: 12px 16px;
+    border-radius: 14px;
+    border: 2px solid #FDE68A;
+  }
+  .ai-key-row label {
+    font-size: 18px;
+    font-weight: bold;
+    color: #7C2D12;
+    white-space: nowrap;
+  }
+  #openrouter-key-input {
+    flex: 1;
+    min-width: 180px;
+    font-size: 18px;
+    padding: 10px 14px;
+    border: 2px solid #D97706;
+    border-radius: 10px;
+    background: #FFFFFF;
+    color: #3D2B1F;
+  }
+  #clear-key-btn {
+    font-size: 16px;
+    padding: 10px 18px;
+    border: 2px solid #DC2626;
+    border-radius: 10px;
+    background: #FEF2F2;
+    color: #B91C1C;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  #clear-key-btn:hover { background: #FEE2E2; }
+  #ask-ai-btn {
+    width: 100%;
+    font-size: 26px;
+    font-weight: 900;
+    padding: 18px 28px;
+    border: none;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #2563EB, #1D4ED8);
+    color: #FFFFFF;
+    box-shadow: 0 5px 0 #1E40AF;
+    cursor: pointer;
+    transition: transform 0.15s, opacity 0.15s;
+  }
+  #ask-ai-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+  }
+  #ask-ai-btn:not(:disabled):hover { transform: scale(1.02); }
+  #ai-sent-preview {
+    font-size: 18px;
+    color: #5C4332;
+    background: #F3F4F6;
+    padding: 10px 16px;
+    border-radius: 12px;
+    border-left: 5px solid #9CA3AF;
+    display: none;
+  }
+  #ai-reply-box {
+    font-size: 28px;
+    font-weight: 900;
+    line-height: 1.5;
+    color: #15803D;
+    background: #F0FDF4;
+    border: 3px solid #86EFAC;
+    border-radius: 16px;
+    padding: 18px 22px;
+    text-align: center;
+    min-height: 76px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #ai-error-box {
+    font-size: 20px;
+    font-weight: bold;
+    color: #B91C1C;
+    background: #FEF2F2;
+    border: 2px solid #FCA5A5;
+    border-radius: 12px;
+    padding: 12px 16px;
+    text-align: center;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧠 銀髮族認知雙重任務（Dual-Task）大動作體感挑戰</h1>
+  <div class="header-controls">
+    <button class="bgm-btn" onclick="testAudioSound()">🔔 測試音效</button>
+    <button id="bgm-toggle" class="bgm-btn" onclick="toggleBGM()">🎵 背景音樂：開啟</button>
+  </div>
+</header>
+
+<div class="container">
+  <div id="menu-screen">
+    <h2>請選擇遊戲模式</h2>
+    <p>
+      請站在鏡頭前（或坐穩於椅子上），看清楚螢幕上的題目，<br>
+      做出<strong>大動作</strong>並維持 <strong>1 秒鐘</strong>即可得分！<br>
+      （溫馨高對比介面，內建輕快電子遊戲背景音樂與語音提示）
+    </p>
+    <div class="btn-group">
+      <button id="btn-1p" class="mode-btn btn-single" onclick="startGame(1)" disabled>👤 單人模式</button>
+      <button id="btn-2p" class="mode-btn btn-double" onclick="startGame(2)" disabled>👥 雙人模式</button>
+    </div>
+    <div id="loading-box">
+      <p id="loading-msg">⏳ 正在高速載入 AI 骨架模型（約 2~3 秒）...</p>
+      <div id="error-detail"></div>
+    </div>
+  </div>
+
+  <div id="game-screen">
+    <div class="hud-bar">
+      <div class="hud-item">題數：<span id="q-progress">1 / 8</span></div>
+      <div class="hud-item" id="score-display-single">目前得分：<span id="score-p1">0</span> 分</div>
+      <div class="hud-item" id="score-display-double" style="display:none;">
+        左邊 (P1)：<span id="score-p1-d" style="color:#0284C7;">0</span> 分 ｜ 
+        右邊 (P2)：<span id="score-p2-d" style="color:#EA580C;">0</span> 分
+      </div>
+      <div class="hud-item">剩餘秒數：<span id="timer">15</span> 秒</div>
+    </div>
+
+    <div class="prompt-box">
+      <div class="prompt-label">請做出以下大動作（維持姿勢 1 秒）：</div>
+      <div id="task-text">準備開始...</div>
+      <div id="sub-hint">請允許瀏覽器開啟相機權限</div>
+    </div>
+
+    <div class="video-wrapper">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="output_canvas"></canvas>
+      <div class="player-divider" id="divider"></div>
+      <div class="player-tag" id="p1-tag">左邊玩家 (P1)</div>
+      <div class="player-tag" id="p2-tag">右邊玩家 (P2)</div>
+      <div id="status-banner">偵測中，請做出指定動作...</div>
+    </div>
+
+    <div class="controls-bar">
+      <button class="small-btn" onclick="skipQuestion()">⏭️ 跳過此題</button>
+      <button class="small-btn" onclick="resetToMenu()">🏠 返回選單</button>
+    </div>
+  </div>
+
+  <div id="result-screen">
+    <h2>🎉 挑戰完成！最終成績單</h2>
+    <div class="final-score-box" id="final-score-content"></div>
+    <button class="mode-btn btn-single" onclick="resetToMenu()">🔄 再玩一次</button>
+  </div>
+
+  <!-- AI 教練區塊 -->
+  <section id="ai-coach-panel">
+    <h3>🎤 AI 教練</h3>
+    <div class="ai-key-row">
+      <label for="openrouter-key-input">貼上 OpenRouter 金鑰</label>
+      <input type="password" id="openrouter-key-input" placeholder="sk-or-..." autocomplete="off" />
+      <button type="button" id="clear-key-btn" onclick="clearOpenRouterKey()">清除金鑰</button>
+    </div>
+    <button type="button" id="ask-ai-btn" onclick="askAICoach()">請 AI 說一句話</button>
+    <div id="ai-sent-preview"></div>
+    <div id="ai-error-box"></div>
+    <div id="ai-reply-box">AI 教練準備好了，按上方按鈕聽聽鼓勵！</div>
+  </section>
+</div>
+
+<script>
+  // ==========================================
+  // 1. 強化版 Web Audio API 8-bit 輕快電子遊戲 BGM
+  // ==========================================
+  let audioCtx = null;
+  let masterGain = null;
+  let bgmEnabled = true;
+  let bgmTimer = null;
+  let noteStep = 0;
+
+  const MELODY = [
+    523.25, 0, 659.25, 783.99,  1046.50, 0, 783.99, 659.25,
+    587.33, 0, 698.46, 880.00,  783.99,  0, 659.25, 0,
+    523.25, 0, 659.25, 783.99,  880.00,  0, 1046.50, 880.00,
+    783.99, 659.25, 587.33, 659.25, 523.25, 0, 0, 0
+  ];
+  const BASS = [
+    130.81, 130.81, 196.00, 196.00, 130.81, 130.81, 196.00, 196.00,
+    146.83, 146.83, 220.00, 220.00, 196.00, 196.00, 196.00, 196.00,
+    130.81, 130.81, 196.00, 196.00, 174.61, 174.61, 220.00, 220.00,
+    196.00, 196.00, 146.83, 196.00, 130.81, 196.00, 130.81, 0
+  ];
+
+  function unlockAudioSync() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!audioCtx) {
+      audioCtx = new AudioContextClass();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+      masterGain.connect(audioCtx.destination);
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    const buffer = audioCtx.createBuffer(1, 1, 22050);
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audioCtx.destination);
+    if (source.start) source.start(0);
+  }
+
+  function playTone(freq, type, duration, vol, delay = 0) {
+    if (!bgmEnabled || !audioCtx || freq <= 0) return;
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    const now = audioCtx.currentTime + delay;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(masterGain || audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  function startBGM() {
+    unlockAudioSync();
+    if (bgmTimer) return;
+    noteStep = 0;
+    bgmTimer = setInterval(() => {
+      if (!bgmEnabled) return;
+      const mFreq = MELODY[noteStep % MELODY.length];
+      const bFreq = BASS[noteStep % BASS.length];
+      playTone(mFreq, "triangle", 0.18, 0.14);
+      playTone(bFreq, "sine", 0.20, 0.18);
+      noteStep++;
+    }, 210);
+  }
+
+  function stopBGM() {
+    if (bgmTimer) {
+      clearInterval(bgmTimer);
+      bgmTimer = null;
+    }
+  }
+
+  function playScoreSFX() {
+    unlockAudioSync();
+    playTone(587.33, "square", 0.12, 0.15, 0);
+    playTone(880.00, "square", 0.28, 0.15, 0.1);
+  }
+
+  function playWinFanfare() {
+    unlockAudioSync();
+    const notes = [523.25, 659.25, 783.99, 1046.50, 783.99, 1046.50];
+    const times = [0, 0.12, 0.24, 0.36, 0.55, 0.7];
+    const durs  = [0.1, 0.1, 0.1, 0.16, 0.12, 0.45];
+    notes.forEach((f, idx) => playTone(f, "triangle", durs[idx], 0.22, times[idx]));
+  }
+
+  window.testAudioSound = function() {
+    unlockAudioSync();
+    playScoreSFX();
+  };
+
+  window.toggleBGM = function() {
+    unlockAudioSync();
+    bgmEnabled = !bgmEnabled;
+    const btn = document.getElementById("bgm-toggle");
+    if (bgmEnabled) {
+      btn.innerText = "🎵 背景音樂：開啟";
+      if (isPlaying) startBGM();
+      else playScoreSFX();
+    } else {
+      btn.innerText = "🔇 背景音樂：靜音";
+      stopBGM();
+    }
+  };
+
+  // ==========================================
+  // 2. MoveNet COCO 17 關節點與高辨識度大動作題庫
+  //    (已修正：所有題目皆完整檢查所用關鍵點的信心值)
+  // ==========================================
+  const COCO_CONNECTIONS = [
+    [0,1],[0,2],[1,3],[2,4],
+    [5,6],[5,7],[7,9],[6,8],[8,10],
+    [5,11],[6,12],[11,12],
+    [11,13],[13,15],[12,14],[14,16]
+  ];
+
+  // 輔助函式：檢查指定索引陣列的所有關鍵點信心值是否達標
+  function hasConfident(kp, indices, minScore = 0.45) {
+    return indices.every(i => kp[i] && kp[i].score >= minScore);
+  }
+
+  let detector = null;
+  let numPlayers = 1;
+  let isPlaying = false;
+  let webcamRunning = false;
+  let mediaStream = null; // 追蹤相機串流以便完整釋放
+
+  const TOTAL_QUESTIONS = 8;
+  const TIME_PER_QUESTION = 15;
+  const REQUIRED_HOLD_MS = 1000; // 改用實際經過時間（毫秒）計算，固定維持 1.0 秒！
+
+  let currentQIndex = 0;
+  let timeLeft = TIME_PER_QUESTION;
+  let timerInterval = null;
+  let scores = [0, 0];
+  let holdStartTime = [null, null]; // 記錄兩位玩家開始維持正確姿勢的時間戳 (performance.now())
+  let questionCompleted = [false, false];
+
+  const TASKS = [
+    {
+      title: "🙆‍♂️ 雙手高舉過頭頂（比大圈圈 O）",
+      hint: "雙手伸直舉高，兩隻手腕都要高過頭頂！",
+      check: (kp) => {
+        if (!hasConfident(kp, [0, 9, 10], 0.45)) return false;
+        const nose = kp[0], lWrist = kp[9], rWrist = kp[10];
+        return lWrist.y < nose.y - 0.04 && rWrist.y < nose.y - 0.04;
+      }
+    },
+    {
+      title: "🦅 雙手向左右大大張開（大字型）",
+      hint: "雙臂水平向身體兩側完全伸直張開！",
+      check: (kp) => {
+        if (!hasConfident(kp, [5, 6, 9, 10], 0.45)) return false;
+        const lShoulder = kp[5], rShoulder = kp[6], lWrist = kp[9], rWrist = kp[10];
+        const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x) || 0.2;
+        const wristSpan = Math.abs(lWrist.x - rWrist.x);
+        const level = Math.abs(lWrist.y - lShoulder.y) < 0.22 && Math.abs(rWrist.y - rShoulder.y) < 0.22;
+        return wristSpan > shoulderWidth * 1.95 && level;
+      }
+    },
+    {
+      title: "✋ 舉起「右手」摸「左邊耳朵」",
+      hint: "動動腦！右手跨過臉部去摸左耳！",
+      check: (kp) => {
+        if (!hasConfident(kp, [3, 5, 6, 10], 0.45)) return false;
+        const lEar = kp[3], rWrist = kp[10], lShoulder = kp[5], rShoulder = kp[6];
+        const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x) || 0.2;
+        return Math.hypot(rWrist.x - lEar.x, rWrist.y - lEar.y) < shoulderWidth * 0.85;
+      }
+    },
+    {
+      title: "🤚 舉起「左手」摸「右邊耳朵」",
+      hint: "反方向！用左手去摸右邊耳朵！",
+      check: (kp) => {
+        if (!hasConfident(kp, [4, 5, 6, 9], 0.45)) return false;
+        const rEar = kp[4], lWrist = kp[9], lShoulder = kp[5], rShoulder = kp[6];
+        const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x) || 0.2;
+        return Math.hypot(lWrist.x - rEar.x, lWrist.y - rEar.y) < shoulderWidth * 0.85;
+      }
+    },
+    {
+      title: "🙋‍♂️ 只舉起「右手」高高揮手（左手放下）",
+      hint: "右手舉過頭頂，左手要放下來喔！",
+      check: (kp) => {
+        if (!hasConfident(kp, [0, 5, 9, 10], 0.45)) return false;
+        const nose = kp[0], lWrist = kp[9], rWrist = kp[10], lShoulder = kp[5];
+        return rWrist.y < nose.y && lWrist.y > lShoulder.y;
+      }
+    },
+    {
+      title: "🙋‍♀️ 只舉起「左手」高高揮手（右手放下）",
+      hint: "左手舉過頭頂，右手要放下來喔！",
+      check: (kp) => {
+        if (!hasConfident(kp, [0, 6, 9, 10], 0.45)) return false;
+        const nose = kp[0], lWrist = kp[9], rWrist = kp[10], rShoulder = kp[6];
+        return lWrist.y < nose.y && rWrist.y > rShoulder.y;
+      }
+    },
+    {
+      title: "🫡 舉起「右手」敬禮（手腕靠近額頭）",
+      hint: "右手舉高靠近右額頭旁，左手放下！",
+      check: (kp) => {
+        if (!hasConfident(kp, [2, 5, 6, 9, 10], 0.45)) return false;
+        const rEye = kp[2], rWrist = kp[10], lWrist = kp[9], lShoulder = kp[5], rShoulder = kp[6];
+        const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x) || 0.2;
+        const dist = Math.hypot(rWrist.x - rEye.x, rWrist.y - rEye.y);
+        return dist < shoulderWidth * 0.8 && lWrist.y > lShoulder.y;
+      }
+    },
+    {
+      title: "🙏 雙手合十舉高過頭頂（拜拜姿勢）",
+      hint: "雙手掌心併攏，高高舉在頭頂上方！",
+      check: (kp) => {
+        if (!hasConfident(kp, [0, 5, 6, 9, 10], 0.45)) return false;
+        const nose = kp[0], lWrist = kp[9], rWrist = kp[10], lShoulder = kp[5], rShoulder = kp[6];
+        const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x) || 0.2;
+        const handsTogether = Math.hypot(lWrist.x - rWrist.x, lWrist.y - rWrist.y) < shoulderWidth * 0.7;
+        const aboveHead = lWrist.y < nose.y - 0.04 && rWrist.y < nose.y - 0.04;
+        return handsTogether && aboveHead;
+      }
+    },
+    {
+      title: "💪 雙手彎曲舉高（大力士比肌肉）",
+      hint: "雙手握拳舉在肩膀兩側上方，像大力士一樣！",
+      check: (kp) => {
+        if (!hasConfident(kp, [5, 6, 7, 8, 9, 10], 0.45)) return false;
+        const lShoulder = kp[5], rShoulder = kp[6], lElbow = kp[7], rElbow = kp[8], lWrist = kp[9], rWrist = kp[10];
+        const wristsUp = lWrist.y < lShoulder.y - 0.05 && rWrist.y < rShoulder.y - 0.05;
+        const elbowsOut = Math.abs(lElbow.y - lShoulder.y) < 0.15 && Math.abs(rElbow.y - rShoulder.y) < 0.15;
+        return wristsUp && elbowsOut;
+      }
+    },
+    {
+      title: "🙆‍♀️ 雙手抱頭（雙手放在耳朵兩側）",
+      hint: "雙手舉起來放在左右耳朵旁邊！",
+      check: (kp) => {
+        if (!hasConfident(kp, [3, 4, 5, 6, 9, 10], 0.45)) return false;
+        const lEar = kp[3], rEar = kp[4], lWrist = kp[9], rWrist = kp[10], lShoulder = kp[5], rShoulder = kp[6];
+        const shoulderWidth = Math.abs(lShoulder.x - rShoulder.x) || 0.2;
+        const lNear = Math.hypot(lWrist.x - lEar.x, lWrist.y - lEar.y) < shoulderWidth * 0.75;
+        const rNear = Math.hypot(rWrist.x - rEar.x, rWrist.y - rEar.y) < shoulderWidth * 0.75;
+        return lNear && rNear;
+      }
+    }
+  ];
+
+  let shuffledTasks = [];
+  const video = document.getElementById("webcam");
+  const canvas = document.getElementById("output_canvas");
+  const ctx = canvas.getContext("2d");
+
+  async function initMoveNet() {
+    const msgEl = document.getElementById("loading-msg");
+    const errEl = document.getElementById("error-detail");
+    try {
+      await tf.ready();
+      const model = poseDetection.SupportedModels.MoveNet;
+      const detectorConfig = {
+        modelType: poseDetection.movenet.modelType.MULTIPOSE_LIGHTNING,
+        enableSmoothing: true
+      };
+      detector = await poseDetection.createDetector(model, detectorConfig);
+
+      msgEl.innerText = "✅ AI 骨架模型載入完成！請點選上方模式開始";
+      msgEl.style.color = "#15803D";
+      document.getElementById("btn-1p").disabled = false;
+      document.getElementById("btn-2p").disabled = false;
+    } catch (err) {
+      msgEl.innerText = "❌ 模型載入失敗";
+      msgEl.style.color = "#DC2626";
+      errEl.innerText = "錯誤訊息：" + (err.message || err);
+    }
+  }
+
+  window.addEventListener("load", initMoveNet);
+
+  // 關閉並完全釋放相機硬體資源
+  function stopCamera() {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(track => track.stop());
+      mediaStream = null;
+    }
+    if (video.srcObject) {
+      video.srcObject = null;
+    }
+    webcamRunning = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function speak(text) {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "zh-TW";
+      utter.rate = 0.95;
+      window.speechSynthesis.speak(utter);
+    }
+  }
+
+  window.startGame = async function(players) {
+    unlockAudioSync();
+    startBGM();
+
+    if (!detector) return;
+    numPlayers = players;
+    scores = [0, 0];
+    currentQIndex = 0;
+    shuffledTasks = [...TASKS].sort(() => Math.random() - 0.5).slice(0, TOTAL_QUESTIONS);
+
+    document.getElementById("menu-screen").style.display = "none";
+    document.getElementById("result-screen").style.display = "none";
+    document.getElementById("game-screen").style.display = "flex";
+
+    if (numPlayers === 1) {
+      document.getElementById("score-display-single").style.display = "block";
+      document.getElementById("score-display-double").style.display = "none";
+      document.getElementById("divider").style.display = "none";
+      document.getElementById("p1-tag").style.display = "none";
+      document.getElementById("p2-tag").style.display = "none";
+    } else {
+      document.getElementById("score-display-single").style.display = "none";
+      document.getElementById("score-display-double").style.display = "block";
+      document.getElementById("divider").style.display = "block";
+      document.getElementById("p1-tag").style.display = "block";
+      document.getElementById("p2-tag").style.display = "block";
+    }
+    updateScoreUI();
+
+    if (!webcamRunning) {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        video.srcObject = mediaStream;
+        await new Promise((resolve) => {
+          video.onloadedmetadata = () => {
+            video.play();
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            resolve();
+          };
+        });
+        webcamRunning = true;
+      } catch (e) {
+        alert("無法開啟攝影機！請確認瀏覽器已允許相機權限。");
+        resetToMenu();
+        return;
+      }
+    }
+
+    isPlaying = true;
+    loadQuestion(0);
+    detectLoop();
+  };
+
+  function loadQuestion(index) {
+    if (index >= TOTAL_QUESTIONS) {
+      endGame();
+      return;
+    }
+    currentQIndex = index;
+    timeLeft = TIME_PER_QUESTION;
+    holdStartTime = [null, null];
+    questionCompleted = [false, false];
+
+    const task = shuffledTasks[currentQIndex];
+    document.getElementById("q-progress").innerText = `${currentQIndex + 1} / ${TOTAL_QUESTIONS}`;
+    document.getElementById("task-text").innerText = task.title;
+    document.getElementById("sub-hint").innerText = task.hint;
+    document.getElementById("timer").innerText = timeLeft;
+    document.getElementById("status-banner").innerText = "偵測中，請做出指定動作...";
+    document.getElementById("status-banner").style.color = "#15803D";
+    document.getElementById("status-banner").style.borderColor = "#16A34A";
+
+    speak(task.title.replace(/[^一-龥a-zA-Z0-9]/g, " "));
+
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+      if (!isPlaying) return;
+      timeLeft--;
+      document.getElementById("timer").innerText = timeLeft;
+      if (timeLeft <= 0) {
+        clearInterval(timerInterval);
+        document.getElementById("status-banner").innerText = "⏰ 時間到！換下一題";
+        setTimeout(() => loadQuestion(currentQIndex + 1), 1200);
+      }
+    }, 1000);
+  }
+
+  window.skipQuestion = function() {
+    clearInterval(timerInterval);
+    loadQuestion(currentQIndex + 1);
+  };
+
+  window.resetToMenu = function() {
+    isPlaying = false;
+    stopBGM();
+    stopCamera(); // 回到選單時徹底關閉相機！
+    clearInterval(timerInterval);
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    document.getElementById("game-screen").style.display = "none";
+    document.getElementById("result-screen").style.display = "none";
+    document.getElementById("menu-screen").style.display = "block";
+  };
+
+  function updateScoreUI() {
+    document.getElementById("score-p1").innerText = scores[0];
+    document.getElementById("score-p1-d").innerText = scores[0];
+    document.getElementById("score-p2-d").innerText = scores[1];
+  }
+
+  function endGame() {
+    isPlaying = false;
+    stopBGM();
+    stopCamera(); // 遊戲結束顯示結算頁時同步關閉相機！
+    playWinFanfare();
+    clearInterval(timerInterval);
+    document.getElementById("game-screen").style.display = "none";
+    document.getElementById("result-screen").style.display = "block";
+
+    const maxScore = TOTAL_QUESTIONS * 10;
+    let html = "";
+    if (numPlayers === 1) {
+      let comment = scores[0] >= 60 ? "太厲害了！反應超級敏捷！" : "很棒的運動！每天練習會越來越靈活喔！";
+      html = `
+        <div style="color:#5C4332; font-weight:bold;">你的總得分</div>
+        <div class="highlight-score">${scores[0]} / ${maxScore} 分</div>
+        <div style="margin-top:12px; color:#B45309; font-weight:bold;">${comment}</div>
+      `;
+      speak(`遊戲結束，你的總得分是${scores[0]}分，${comment}`);
+    } else {
+      let winnerBannerText = "";
+      let p1Win = false;
+      let p2Win = false;
+
+      if (scores[0] > scores[1]) {
+        winnerBannerText = "🏆 恭喜 左邊玩家 (P1) 獲勝！";
+        p1Win = true;
+      } else if (scores[1] > scores[0]) {
+        winnerBannerText = "🏆 恭喜 右邊玩家 (P2) 獲勝！";
+        p2Win = true;
+      } else {
+        winnerBannerText = "🤝 雙方平手，默契十足！";
+      }
+
+      html = `
+        <div class="winner-banner">${winnerBannerText}</div>
+        <div class="p-cards">
+          <div class="p-card ${p1Win ? 'winner-card' : ''}">
+            <div style="font-size:22px; color:#0284C7; font-weight:bold;">
+              ${p1Win ? '👑 ' : ''}左邊玩家 (P1)
+            </div>
+            <div style="font-size:42px; font-weight:900; margin-top:8px; color:#3D2B1F;">${scores[0]} 分</div>
+          </div>
+          <div class="p-card ${p2Win ? 'winner-card' : ''}">
+            <div style="font-size:22px; color:#EA580C; font-weight:bold;">
+              ${p2Win ? '👑 ' : ''}右邊玩家 (P2)
+            </div>
+            <div style="font-size:42px; font-weight:900; margin-top:8px; color:#3D2B1F;">${scores[1]} 分</div>
+          </div>
+        </div>
+      `;
+      speak(`遊戲結束，左邊玩家${scores[0]}分，右邊玩家${scores[1]}分，${winnerBannerText}`);
+    }
+    document.getElementById("final-score-content").innerHTML = html;
+  }
+
+  function drawCocoSkeleton(kp, color) {
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = color;
+    for (const [i, j] of COCO_CONNECTIONS) {
+      if (kp[i].score >= 0.45 && kp[j].score >= 0.45) {
+        ctx.beginPath();
+        ctx.moveTo(kp[i].x * canvas.width, kp[i].y * canvas.height);
+        ctx.lineTo(kp[j].x * canvas.width, kp[j].y * canvas.height);
+        ctx.stroke();
+      }
+    }
+    for (let i = 0; i < kp.length; i++) {
+      const pt = kp[i];
+      ctx.beginPath();
+      ctx.arc(pt.x * canvas.width, pt.y * canvas.height, 8, 0, 2 * Math.PI);
+      ctx.fillStyle = pt.score >= 0.45 ? "#FACC15" : "#9CA3AF";
+      ctx.fill();
+      ctx.strokeStyle = "#3D2B1F";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  async function detectLoop() {
+    if (!isPlaying) return;
+
+    const now = performance.now();
+
+    if (video.readyState >= 2) {
+      const poses = await detector.estimatePoses(video);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const detectedPeople = poses
+        .filter(p => (p.score ?? 0.5) > 0.3)
+        .map(p => {
+          const coco17 = p.keypoints.map(k => ({
+            x: k.x / canvas.width,
+            y: k.y / canvas.height,
+            score: k.score ?? 0
+          }));
+          const centerX = (coco17[5].x + coco17[6].x) / 2;
+          return { kp: coco17, centerX };
+        });
+
+      if (detectedPeople.length > 0) {
+        const currentTask = shuffledTasks[currentQIndex];
+
+        if (numPlayers === 1) {
+          const person = detectedPeople[0];
+          drawCocoSkeleton(person.kp, "#16A34A");
+
+          if (!questionCompleted[0] && currentTask.check(person.kp)) {
+            if (holdStartTime[0] === null) holdStartTime[0] = now;
+            const elapsed = now - holdStartTime[0];
+            const pct = Math.min(100, Math.round((elapsed / REQUIRED_HOLD_MS) * 100));
+            const sec = (Math.min(elapsed, REQUIRED_HOLD_MS) / 1000).toFixed(1);
+
+            document.getElementById("status-banner").innerText = `✨ 姿勢正確！保持住... ${sec}s / 1.0s (${pct}%)`;
+            document.getElementById("status-banner").style.color = "#D97706";
+            document.getElementById("status-banner").style.borderColor = "#F59E0B";
+
+            if (elapsed >= REQUIRED_HOLD_MS) {
+              questionCompleted[0] = true;
+              scores[0] += 10;
+              updateScoreUI();
+              playScoreSFX();
+              clearInterval(timerInterval);
+              document.getElementById("status-banner").innerText = "🎉 太棒了！+10 分！";
+              speak("太棒了，加十分！");
+              setTimeout(() => loadQuestion(currentQIndex + 1), 1300);
+            }
+          } else if (!questionCompleted[0]) {
+            holdStartTime[0] = null;
+          }
+        } else {
+          detectedPeople.forEach(person => {
+            const pIdx = person.centerX > 0.5 ? 0 : 1;
+            const color = pIdx === 0 ? "#0284C7" : "#EA580C";
+            drawCocoSkeleton(person.kp, color);
+
+            if (!questionCompleted[pIdx] && currentTask.check(person.kp)) {
+              if (holdStartTime[pIdx] === null) holdStartTime[pIdx] = now;
+              const elapsed = now - holdStartTime[pIdx];
+
+              if (elapsed >= REQUIRED_HOLD_MS) {
+                questionCompleted[pIdx] = true;
+                scores[pIdx] += 10;
+                updateScoreUI();
+                playScoreSFX();
+                const pName = pIdx === 0 ? "左邊玩家" : "右邊玩家";
+                document.getElementById("status-banner").innerText = `🎉 ${pName} 完成動作 +10 分！`;
+                speak(`${pName}得分！`);
+
+                if (questionCompleted[0] && questionCompleted[1]) {
+                  clearInterval(timerInterval);
+                  setTimeout(() => loadQuestion(currentQIndex + 1), 1300);
+                }
+              }
+            } else if (!questionCompleted[pIdx]) {
+              holdStartTime[pIdx] = null;
+            }
+          });
+        }
+      }
+    }
+    requestAnimationFrame(detectLoop);
+  }
+
+  // ==========================================
+  // 3. AI 教練 (OpenRouter) 功能
+  //    僅在點擊按鈕時呼叫，絕對不在偵測迴圈內自動呼叫
+  // ==========================================
+  const OPENROUTER_KEY_STORAGE = "openrouter_api_key";
+  const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
+  const PRIMARY_MODEL = "google/gemma-4-31b-it:free";
+  const FALLBACK_MODEL = "google/gemma-4-26b-a4b-it:free";
+  const AI_SYSTEM_PROMPT = "你是遊戲裡的熱血主持人，說話有活力，最後一定要加油打氣。一律使用繁體中文，30 字以內，不做醫療診斷，不提供用藥劑量。";
+  const AI_COOLDOWN_MS = 10000; // 兩次呼叫至少間隔 10 秒
+
+  let lastAICallTime = 0;
+
+  // 頁面載入時從 sessionStorage 恢復金鑰（關掉分頁即清除）
+  (function initAICoach() {
+    const keyInput = document.getElementById("openrouter-key-input");
+    if (!keyInput) return;
+    const saved = sessionStorage.getItem(OPENROUTER_KEY_STORAGE);
+    if (saved) keyInput.value = saved;
+    keyInput.addEventListener("input", () => {
+      const val = keyInput.value.trim();
+      if (val) {
+        sessionStorage.setItem(OPENROUTER_KEY_STORAGE, val);
+      } else {
+        sessionStorage.removeItem(OPENROUTER_KEY_STORAGE);
+      }
+    });
+  })();
+
+  window.clearOpenRouterKey = function() {
+    sessionStorage.removeItem(OPENROUTER_KEY_STORAGE);
+    const keyInput = document.getElementById("openrouter-key-input");
+    if (keyInput) keyInput.value = "";
+    showAIError("");
+  };
+
+  function showAIError(msg) {
+    const errBox = document.getElementById("ai-error-box");
+    if (!errBox) return;
+    if (msg) {
+      errBox.innerText = msg;
+      errBox.style.display = "block";
+    } else {
+      errBox.innerText = "";
+      errBox.style.display = "none";
+    }
+  }
+
+  function buildGameSummaryText() {
+    const maxScore = TOTAL_QUESTIONS * 10;
+    if (numPlayers === 1) {
+      const p1Correct = Math.round(scores[0] / 10);
+      return `這一局得到${p1Correct}/${TOTAL_QUESTIONS}分，總分${scores[0]}/${maxScore}分`;
+    } else {
+      const p1Correct = Math.round(scores[0] / 10);
+      const p2Correct = Math.round(scores[1] / 10);
+      let outcome = "雙方平手";
+      if (scores[0] > scores[1]) {
+        outcome = "玩家一獲勝";
+      } else if (scores[1] > scores[0]) {
+        outcome = "玩家二獲勝";
+      }
+      return `這一局玩家一得到${p1Correct}/${TOTAL_QUESTIONS}分，玩家二得到${p2Correct}/${TOTAL_QUESTIONS}分，${outcome}`;
+    }
+  }
+
+  async function callOpenRouter(apiKey, model, userMessage) {
+    const response = await fetch(OPENROUTER_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: model,
+        max_tokens: 300,
+        messages: [
+          { role: "system", content: AI_SYSTEM_PROMPT },
+          { role: "user", content: userMessage }
+        ]
+      })
+    });
+    return response;
+  }
+
+  window.askAICoach = async function() {
+    const keyInput = document.getElementById("openrouter-key-input");
+    const btn = document.getElementById("ask-ai-btn");
+    const previewBox = document.getElementById("ai-sent-preview");
+    const replyBox = document.getElementById("ai-reply-box");
+
+    showAIError("");
+
+    const apiKey = (keyInput ? keyInput.value.trim() : "") || (sessionStorage.getItem(OPENROUTER_KEY_STORAGE) || "").trim();
+    if (!apiKey) {
+      showAIError("請先貼上 OpenRouter 金鑰再按一次");
+      return;
+    }
+    sessionStorage.setItem(OPENROUTER_KEY_STORAGE, apiKey);
+
+    const now = Date.now();
+    const elapsed = now - lastAICallTime;
+    if (lastAICallTime > 0 && elapsed < AI_COOLDOWN_MS) {
+      const waitSec = Math.ceil((AI_COOLDOWN_MS - elapsed) / 1000);
+      showAIError(`請稍候 ${waitSec} 秒再呼叫 AI 教練`);
+      return;
+    }
+
+    const summaryText = buildGameSummaryText();
+    previewBox.innerText = `送給 AI 的內容：${summaryText}`;
+    previewBox.style.display = "block";
+
+    btn.disabled = true;
+    lastAICallTime = now;
+    replyBox.innerText = "⏳ AI 教練思考中...";
+
+    try {
+      let res = await callOpenRouter(apiKey, PRIMARY_MODEL, summaryText);
+
+      // 若回傳 429 或 503，自動改用備援模型再試一次
+      if (res.status === 429 || res.status === 503) {
+        res = await callOpenRouter(apiKey, FALLBACK_MODEL, summaryText);
+      }
+
+      if (!res.ok) {
+        replyBox.innerText = "暫時沒有收到回覆";
+        if (res.status === 401) {
+          showAIError("金鑰錯誤或已刪除，請重新貼上");
+        } else if (res.status === 402) {
+          showAIError("帳號餘額不足");
+        } else if (res.status === 429) {
+          showAIError("今天的免費次數用完，或模型太忙，請稍後再試");
+        } else {
+          showAIError(`呼叫失敗（狀態碼：${res.status}），請稍後再試`);
+        }
+        return;
+      }
+
+      const data = await res.json();
+      const content = data?.choices?.[0]?.message?.content?.trim();
+
+      if (!content) {
+        replyBox.innerText = "AI 沒有回覆，請再試一次";
+      } else {
+        replyBox.innerText = content;
+      }
+    } catch (err) {
+      replyBox.innerText = "暫時沒有收到回覆";
+      showAIError("請檢查網路連線");
+    } finally {
+      btn.disabled = false;
+    }
+  };
+</script>
+</body>
+</html>
